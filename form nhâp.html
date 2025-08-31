@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <title>Quản lý Bệnh nhân</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root{
+      --primary:#004080;
+      --accent:#0073e6;
+      --bg:#f4f8fb;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body {
+      font-family: Arial, sans-serif;
+      margin:0; padding:0;
+      background:var(--bg);
+      display:flex; flex-direction:column;
+    }
+    .app { display:flex; flex-direction:column; height:100vh; }
+    header { background:var(--primary); color:#fff; padding:10px; text-align:center; flex:0 0 auto; }
+    h1 { margin:0; font-size:20px; }
+    nav.tabs { display:flex; background:var(--primary); flex:0 0 auto; }
+    nav.tabs button {
+      flex:1; padding:12px; border:none; cursor:pointer; font-weight:600;
+      background:var(--primary); color:#fff; transition:0.3s;
+    }
+    nav.tabs button.active { background:#fff; color:var(--primary); border-bottom:3px solid #ffcc00; }
+    nav.tabs button:hover { background:#0059b3; }
+    main { flex:1 1 auto; padding:8px; overflow:hidden; }
+    .viewport {
+      width:100%; height:100%;
+      aspect-ratio:16/9; /* giữ trong tỷ lệ 16:9 khi có thể */
+      background:#e2e8f0;
+      display:flex; padding:8px;
+    }
+    .viewport > .tab-content {
+      display:none; width:100%; height:100%;
+      background:#fff; border-radius:8px; box-shadow:0 0 6px rgba(0,0,0,0.1);
+      padding:10px 14px; overflow:auto;
+    }
+    .viewport > .tab-content.active { display:block; }
+
+    /* Nội dung trong container */
+    .container { max-width: 1400px; margin:0 auto; }
+    h2 { margin:6px 0 12px 0; }
+
+    form { width:100%; display:grid; grid-template-columns:repeat(3, minmax(220px, 1fr)); gap:14px; }
+    .form-group { display:flex; align-items:center; gap:8px; }
+    .form-group label { width:180px; min-width:180px; font-weight:bold; font-size:12px; display:flex; align-items:center; color:var(--primary); }
+    .form-group i { margin-right:6px; color:var(--accent); }
+    .form-group input, .form-group select, .form-group textarea {
+      flex:1; padding:6px 8px; border:1px solid #cbd5e1; border-radius:5px; font-size:12px; outline:none;
+    }
+    .form-group input:focus, .form-group select:focus, .form-group textarea:focus {
+      border-color:var(--accent); box-shadow:0 0 5px rgba(0,115,230,0.35);
+    }
+    textarea { resize:vertical; min-height:40px; }
+
+    .finder, .qr-scanner-section { grid-column:1/-1; background:#f8fafc; border:1px solid #e2e8f0; padding:10px; border-radius:6px; margin-bottom: 14px;}
+    .finder h3, .qr-scanner-section h3 { margin:0 0 8px 0; font-size:14px; color:#0f172a; }
+    .finder .finder-row, .qr-scanner-section .scanner-row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+    .suggestions { position:relative; flex:1; min-width:320px; }
+    .finder input { width:100%; padding:8px; border:1px solid #cbd5e1; border-radius:6px; }
+    .suggestions-list { position:absolute; z-index:30; background:#fff; border:1px solid #e2e8f0; box-shadow:0 6px 16px rgba(0,0,0,0.15); border-radius:6px; width:100%; max-height:240px; overflow:auto; }
+    .suggestions-item { padding:8px 10px; cursor:pointer; border-bottom:1px dashed #e5e7eb; }
+    .suggestions-item:hover { background:#f0f9ff; }
+    .note { font-size:12px; color:#334155; margin-top:6px; }
+    .form-actions { grid-column:1/-1; display:flex; justify-content:center; align-items:center; gap:10px; margin-top:4px; }
+
+    .toolbar { margin:8px 0; display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    .toolbar input, .toolbar select { padding:6px; border:1px solid #cbd5e1; border-radius:5px; font-size:12px; }
+
+    table { width:100%; border-collapse:collapse; background:#fff; margin-top:8px; border-radius:6px; overflow:hidden; }
+    th, td { border:1px solid #e2e8f0; padding:6px 8px; font-size:13px; vertical-align:top; }
+    thead th { background:var(--primary); color:#fff; text-align:center; }
+    tbody tr:nth-child(odd) { background:#f9fafb; }
+    td[contenteditable="true"] { outline:none; }
+    td[contenteditable="true"]:focus { background:#f0f9ff; }
+
+    .report-controls { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+    .stats { display:flex; gap:16px; flex-wrap:wrap; margin:8px 0; font-size:13px; }
+    .stat { background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px; }
+
+    #qr-reader video { width: 100% !important; height: auto !important; border-radius: 8px; }
+    .qr-scanner-section button { padding: 8px 12px; border: 1px solid #ddd; background: #fff; border-radius: 6px; cursor: pointer; }
+    .qr-scanner-section button:hover { background: #f0f9ff; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header><h1><i class="fa-solid fa-hospital" style="color:#ffd43b;"></i> HỆ THỐNG QUẢN LÝ BỆNH NHÂN</h1></header>
+    <nav class="tabs">
+      <button class="active" data-tab="formTab"><i class="fa-solid fa-pen-to-square"></i> Nhập liệu</button>
+      <button data-tab="listTab"><i class="fa-solid fa-table-list"></i> Danh sách</button>
+      <button data-tab="reportTab"><i class="fa-solid fa-chart-simple"></i> Báo cáo</button>
+    </nav>
+    <main>
+      <div class="viewport">
+        <section id="formTab" class="tab-content active">
+          <div class="container">
+            <h2><i class="fa-solid fa-user-doctor" style="color:#ff4d4f;"></i> Thông tin bệnh nhân</h2>
+            
+            <div class="qr-scanner-section">
+              <h3><i class="fa-solid fa-qrcode"></i> Quét mã QR thẻ BHYT/CCCD</h3>
+              <div class="scanner-row">
+                <button id="startQrScanBtn"><i class="fa-solid fa-camera"></i> Bắt đầu quét</button>
+                <button id="stopQrScanBtn" style="display:none;"><i class="fa-solid fa-stop-circle"></i> Dừng quét</button>
+              </div>
+              <div id="qr-reader" style="width: 100%; max-width: 400px; margin-top: 10px;"></div>
+              <div id="qr-result-note" class="note" style="margin-top: 6px;"></div>
+            </div>
+
+            <div class="finder">
+              <h3><i class="fa-solid fa-magnifying-glass"></i> Tìm bệnh nhân cũ để sao chép dữ liệu</h3>
+              <div class="finder-row">
+                <div class="suggestions">
+                  <input id="finderInput" type="text" placeholder="Nhập Mã ID hoặc Họ tên...">
+                  <div id="suggestionsList" class="suggestions-list" style="display:none;"></div>
+                </div>
+              </div>
+              <div class="note">Chọn bệnh nhân trong gợi ý để tự động điền vào form. <b>Mã ID</b> và <b>Ngày giờ khám</b> sẽ tự tạo mới.</div>
+            </div>
+
+            <form id="benhNhanForm" autocomplete="off">
+              <div class="form-group"><label><i class="fa-solid fa-hashtag"></i> Mã ID bệnh nhân</label><input type="text" id="maID" name="maID" readonly></div>
+              <div class="form-group"><label><i class="fa-solid fa-stethoscope"></i> Mã khám bệnh</label><input type="text" id="maKhamBenh" name="maKhamBenh" required></div>
+              <div class="form-group"><label><i class="fa-regular fa-clock"></i> Ngày, giờ khám</label><input type="text" id="thoigianKham" name="thoigianKham" readonly></div>
+              <div class="form-group"><label><i class="fa-regular fa-user"></i> Họ và tên</label><input type="text" name="hoten" required></div>
+              <div class="form-group"><label><i class="fa-regular fa-calendar-days"></i> Ngày sinh</label><input type="date" id="ngaysinh" name="ngaysinh" required></div>
+              <div class="form-group"><label><i class="fa-solid fa-hourglass-half"></i> Tuổi</label><input type="number" id="tuoi" name="tuoi" readonly></div>
+
+              <div class="form-group"><label><i class="fa-solid fa-venus-mars"></i> Giới tính</label><select name="gioitinh" required><option value="">-- Chọn --</option><option>Nam</option><option>Nữ</option></select></div>
+              <div class="form-group"><label><i class="fa-solid fa-flag"></i> Dân tộc</label><input type="text" name="danToc"></div>
+              <div class="form-group"><label><i class="fa-solid fa-location-dot"></i> Địa chỉ</label><input type="text" name="diaChi"></div>
+              <div class="form-group"><label><i class="fa-solid fa-file-medical"></i> Chẩn đoán nơi chuyển</label><textarea name="chandoanChuyenDen"></textarea></div>
+              <div class="form-group"><label><i class="fa-solid fa-id-card"></i> Số thẻ BHYT</label><input type="text" name="bhyt"></div>
+              <div class="form-group"><label><i class="fa-solid fa-calendar-check"></i> Hạn thẻ BHYT</label>
+                <input type="date" name="hanTheTu"> đến <input type="date" name="hanTheDen">
+              </div>
+              <div class="form-group"><label><i class="fa-solid fa-shield-halved"></i> Cấp bậc</label><input type="text" name="capBac"></div>
+              <div class="form-group"><label><i class="fa-solid fa-briefcase-medical"></i> Chức vụ</label><input type="text" name="chucVu"></div>
+              <div class="form-group"><label><i class="fa-solid fa-building-user"></i> Đơn vị</label><input type="text" name="donVi"></div>
+              <div class="form-group"><label><i class="fa-solid fa-people-group"></i> Đối tượng</label><select name="doiTuong"><option value="">-- Chọn --</option><option>Quân</option><option>BHYT</option></select></div>
+              <div class="form-group"><label><i class="fa-solid fa-door-open"></i> Ngày vào viện</label><input type="date" name="ngayVaoVien"></div>
+              <div class="form-group"><label><i class="fa-solid fa-file-prescription"></i> Chẩn đoán vào viện</label><textarea name="chandoanVao"></textarea></div>
+              <div class="form-group"><label><i class="fa-solid fa-door-closed"></i> Ngày ra viện</label><input type="date" name="ngayRaVien"></div>
+              <div class="form-group"><label><i class="fa-solid fa-file-waveform"></i> Chẩn đoán ra viện</label><textarea name="chandoanRa"></textarea></div>
+              <div class="form-group"><label><i class="fa-solid fa-heart-pulse"></i> Tình trạng ra viện</label><input type="text" name="tinhTrangRaVien"></div>
+              <div class="form-group"><label><i class="fa-solid fa-user-doctor"></i> Bác sĩ</label><input type="text" name="bacsi"></div>
+              <div class="form-group"><label><i class="fa-solid fa-user-nurse"></i> Điều dưỡng</label><input type="text" name="dieuduong"></div>
+              <div class="form-actions">
+                <button type="submit"><i class="fa-solid fa-floppy-disk"></i> Lưu</button>
+                <div class="note">Sau khi lưu, form tự reset & sinh Mã ID + Ngày giờ khám mới.</div>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <section id="listTab" class="tab-content">
+          <div class="container">
+            <h2><i class="fa-solid fa-table-list" style="color:#28a745;"></i> DANH SÁCH BỆNH NHÂN</h2>
+            <div class="toolbar">
+              <input type="text" id="searchInput" placeholder="🔎 Tìm theo tên hoặc mã ID...">
+              <select id="filterGioiTinh">
+                <option value="">-- Giới tính --</option><option value="Nam">Nam</option><option value="Nữ">Nữ</option>
+              </select>
+              <select id="filterDoiTuong">
+                <option value="">-- Đối tượng --</option><option value="Quân">Quân</option><option value="BHYT">BHYT</option>
+              </select>
+              <button id="exportXlsxBtn"><i class="fa-solid fa-file-excel"></i> Xuất Excel (.xlsx)</button>
+              <button id="saveHtmlBtn"><i class="fa-solid fa-database"></i> Sao lưu dữ liệu (JSON)</button>
+            </div>
+            <table id="patientTable">
+              <thead>
+                <tr>
+                  <th>STT</th><th>Mã ID</th><th>Mã khám</th><th>Họ và tên</th><th>Ngày sinh</th><th>Tuổi</th>
+                  <th>Giới tính</th><th>Dân tộc</th><th>Địa chỉ</th><th>Ngày giờ khám</th><th>Chẩn đoán nơi chuyển</th>
+                  <th>BHYT</th><th>Hạn thẻ từ</th><th>Hạn thẻ đến</th><th>Cấp bậc</th><th>Chức vụ</th><th>Đơn vị</th>
+                  <th>Đối tượng</th><th>Ngày vào viện</th><th>Chẩn đoán vào viện</th><th>Ngày ra viện</th><th>Chẩn đoán ra viện</th>
+                  <th>Tình trạng ra viện</th><th>Bác sĩ</th><th>Điều dưỡng</th><th>Xóa</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <div class="note">Mẹo: Nhấp vào ô (trừ STT và Mã ID) để sửa trực tiếp. Thay đổi sẽ tự lưu.</div>
+          </div>
+        </section>
+
+        <section id="reportTab" class="tab-content">
+          <div class="container">
+            <h2><i class="fa-solid fa-chart-simple" style="color:#f97316;"></i> BÁO CÁO THEO KHOẢNG THỜI GIAN</h2>
+            <div class="report-controls">
+              <label>Từ ngày: <input type="date" id="fromDate"></label>
+              <label>Đến ngày: <input type="date" id="toDate"></label>
+              <button id="btnRunReport"><i class="fa-solid fa-filter"></i> Xem báo cáo</button>
+              <button id="btnExportReport"><i class="fa-solid fa-file-excel"></i> Xuất Excel</button>
+            </div>
+            <div class="stats" id="reportStats"></div>
+            <table id="reportTable">
+              <thead>
+                <tr>
+                  <th>STT</th><th>Mã ID</th><th>Mã khám</th><th>Họ và tên</th><th>Ngày sinh</th><th>Tuổi</th>
+                  <th>Giới tính</th><th>Đối tượng</th><th>Ngày giờ khám</th><th>Bác sĩ</th><th>Đơn vị</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <div class="note" id="reportSummary"></div>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+<script>
+// ===== Tabs =====
+document.querySelectorAll('nav.tabs button').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('nav.tabs button').forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    const tabId = btn.getAttribute('data-tab');
+    document.querySelectorAll('.viewport > .tab-content').forEach(t => t.classList.remove('active'));
+    document.getElementById(tabId).classList.add('active');
+  });
+});
+
+// ===== State =====
+const storageKeys = { patients: 'patients', idCounter: 'patientIdCounter' };
+let patients = JSON.parse(localStorage.getItem(storageKeys.patients) || '[]');
+let idCounter = parseInt(localStorage.getItem(storageKeys.idCounter) || '0', 10);
+function saveState() {
+  localStorage.setItem(storageKeys.patients, JSON.stringify(patients));
+  localStorage.setItem(storageKeys.idCounter, String(idCounter));
+}
+
+// ===== Helpers =====
+function pad2(n){ return String(n).padStart(2,'0'); }
+function formatDate(dt) { return pad2(dt.getDate()) + '/' + pad2(dt.getMonth()+1) + '/' + dt.getFullYear(); }
+function formatDateTime(dt) { return pad2(dt.getHours()) + ':' + pad2(dt.getMinutes()) + ' ' + formatDate(dt); }
+function parseTimeStr(s) {
+  if (!s) return null;
+  const a = s.trim();
+  let m;
+  if ((m = a.match(/^(\d{2}):(\d{2})\s+(\d{2})\/(\d{2})\/(\d{4})$/))) {
+    const [_, hh, mm, dd, MM, yyyy] = m;
+    return new Date(parseInt(yyyy,10), parseInt(MM,10)-1, parseInt(dd,10), parseInt(hh,10), parseInt(mm,10));
+  } else if ((m = a.match(/^(\d{2})\/(\d{2})\/(\d{4})\s+(\d{2}):(\d{2})$/))) {
+    const [_, dd, MM, yyyy, hh, mm2] = m;
+    return new Date(parseInt(yyyy,10), parseInt(MM,10)-1, parseInt(dd,10), parseInt(hh,10), parseInt(mm2,10));
+  } else {
+    const d = new Date(a);
+    return isNaN(d.getTime()) ? null : d;
+  }
+}
+function calcAge(isoDateStr) {
+  if (!isoDateStr) return '';
+  const today = new Date();
+  const dob = new Date(isoDateStr);
+  if (isNaN(dob.getTime())) return '';
+  let age = today.getFullYear() - dob.getFullYear();
+  const m = today.getMonth() - dob.getMonth();
+  if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) age--;
+  return age >= 0 ? age : '';
+}
+function nextIdStr(){ return 'BN' + String(idCounter + 1).padStart(6,'0'); }
+function allocateId(){ idCounter += 1; saveState(); return 'BN' + String(idCounter).padStart(6,'0'); }
+
+// ===== Form =====
+const form = document.getElementById('benhNhanForm');
+const maIDInput = document.getElementById('maID');
+const timeInput = document.getElementById('thoigianKham');
+const dobInput = document.getElementById('ngaysinh');
+const ageInput = document.getElementById('tuoi');
+const maKhamBenhInput = document.getElementById('maKhamBenh');
+
+function prepareNewEntry(){
+  maIDInput.value = nextIdStr();
+  timeInput.value = formatDateTime(new Date());
+  ageInput.value = '';
+  form.querySelector('[name="hoten"]').focus();
+}
+
+dobInput.addEventListener('change', () => { ageInput.value = calcAge(dobInput.value); });
+
+form.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const fd = new FormData(form);
+  const rec = {
+    maID: maIDInput.value.trim(),
+    maKhamBenh: fd.get('maKhamBenh')?.toString().trim() || '',
+    hoten: fd.get('hoten')?.toString().trim() || '',
+    ngaysinh: fd.get('ngaysinh') || '',
+    tuoi: ageInput.value || calcAge(fd.get('ngaysinh') || ''),
+    gioitinh: fd.get('gioitinh') || '',
+    danToc: fd.get('danToc')?.toString().trim() || '',
+    diaChi: fd.get('diaChi')?.toString().trim() || '',
+    thoigianKham: timeInput.value,
+    chandoanChuyenDen: fd.get('chandoanChuyenDen')?.toString().trim() || '',
+    bhyt: fd.get('bhyt')?.toString().trim() || '',
+    hanTheTu: fd.get('hanTheTu') || '',
+    hanTheDen: fd.get('hanTheDen') || '',
+    capBac: fd.get('capBac')?.toString().trim() || '',
+    chucVu: fd.get('chucVu')?.toString().trim() || '',
+    donVi: fd.get('donVi')?.toString().trim() || '',
+    doiTuong: fd.get('doiTuong') || '',
+    ngayVaoVien: fd.get('ngayVaoVien') || '',
+    chandoanVao: fd.get('chandoanVao')?.toString().trim() || '',
+    ngayRaVien: fd.get('ngayRaVien') || '',
+    chandoanRa: fd.get('chandoanRa')?.toString().trim() || '',
+    tinhTrangRaVien: fd.get('tinhTrangRaVien')?.toString().trim() || '',
+    bacsi: fd.get('bacsi')?.toString().trim() || '',
+    dieuduong: fd.get('dieuduong')?.toString().trim() || '',
+  };
+  // allocate id if it matches the predicted next
+  if (rec.maID === nextIdStr()) allocateId();
+  patients.push(rec);
+  saveState();
+  renderTable();
+  alert('Đã lưu: ' + rec.hoten + ' (' + rec.maID + ')');
+  // Auto reset
+  form.reset();
+  prepareNewEntry();
+  // clear finder selection hint
+  finderInput.value = '';
+  selectedRecord = null;
+  suggestionsList.style.display = 'none';
+});
+
+// ===== Finder (auto-fill) =====
+const finderInput = document.getElementById('finderInput');
+const suggestionsList = document.getElementById('suggestionsList');
+let selectedRecord = null;
+
+function buildSuggestionItem(rec) {
+  const div = document.createElement('div');
+  div.className = 'suggestions-item';
+  div.textContent = `${rec.maID} — ${rec.hoten} — ${rec.gioitinh || ''} — ${rec.donVi || ''}`;
+  div.addEventListener('click', () => {
+    selectedRecord = rec;
+    finderInput.value = `${rec.maID} — ${rec.hoten}`;
+    suggestionsList.style.display = 'none';
+    // Auto fill form (except maID & thoigianKham)
+    const map = new Map([
+      ['maKhamBenh','maKhamBenh'], ['hoten','hoten'], ['ngaysinh','ngaysinh'], ['gioitinh','gioitinh'],
+      ['danToc','danToc'], ['diaChi','diaChi'], ['chandoanChuyenDen','chandoanChuyenDen'],
+      ['bhyt','bhyt'], ['hanTheTu','hanTheTu'], ['hanTheDen','hanTheDen'], ['capBac','capBac'],
+      ['chucVu','chucVu'], ['donVi','donVi'], ['doiTuong','doiTuong'], ['ngayVaoVien','ngayVaoVien'],
+      ['chandoanVao','chandoanVao'], ['ngayRaVien','ngayRaVien'], ['chandoanRa','chandoanRa'],
+      ['tinhTrangRaVien','tinhTrangRaVien'], ['bacsi','bacsi'], ['dieuduong','dieuduong']
+    ]);
+    map.forEach((srcKey, inputName) => {
+      const el = form.querySelector(`[name="${inputName}"]`);
+      if (!el) return;
+      let val = selectedRecord[srcKey] ?? '';
+      if (el.tagName === 'SELECT') el.value = val || '';
+      else el.value = val;
+    });
+    ageInput.value = calcAge(form.querySelector('[name="ngaysinh"]').value);
+    // assign new ID & time
+    prepareNewEntry();
+  });
+  return div;
+}
+
+function refreshSuggestions() {
+  const q = (finderInput.value || '').trim().toLowerCase();
+  suggestionsList.innerHTML = '';
+  if (!q) { suggestionsList.style.display = 'none'; return; }
+  const matches = patients.filter(p =>
+    (p.maID && p.maID.toLowerCase().includes(q)) ||
+    (p.hoten && p.hoten.toLowerCase().includes(q))
+  ).slice(0, 20);
+  if (!matches.length) { suggestionsList.style.display = 'none'; return; }
+  matches.forEach(m => suggestionsList.appendChild(buildSuggestionItem(m)));
+  suggestionsList.style.display = 'block';
+}
+finderInput.addEventListener('input', refreshSuggestions);
+finderInput.addEventListener('focus', refreshSuggestions);
+document.addEventListener('click', (e) => {
+  if (!suggestionsList.contains(e.target) && e.target !== finderInput) {
+    suggestionsList.style.display = 'none';
+  }
+});
+
+// ===== QR Code Scanner =====
+const qrCodeReader = new Html5Qrcode("qr-reader");
+const qrResultNote = document.getElementById('qr-result-note');
+const startScanBtn = document.getElementById('startQrScanBtn');
+const stopScanBtn = document.getElementById('stopQrScanBtn');
+const qrScannerSection = document.querySelector('.qr-scanner-section');
+
+function fillFormFromQRCode(qrData) {
+  const parts = qrData.split('|');
+  if (parts.length < 5) {
+    qrResultNote.textContent = 'Dữ liệu không hợp lệ.';
+    return;
+  }
+  
+  // BHYT and CCCD QR codes have different structures.
+  // The first part of the BHYT code is the BHYT number.
+  // The first part of the CCCD code is the ID number.
+  // We'll try to guess based on the data.
+  
+  // Case 1: CCCD (most likely to have 12 numbers)
+  if (parts[0].length === 12 && !isNaN(parts[0])) {
+    const [cccd, hoTen, ngaySinh, gioiTinh, diaChi, ...rest] = parts;
+    form.querySelector('[name="hoten"]').value = hoTen;
+    form.querySelector('[name="ngaysinh"]').value = (ngaySinh.substring(4, 8) + '-' + ngaySinh.substring(2, 4) + '-' + ngaySinh.substring(0, 2));
+    form.querySelector('[name="gioitinh"]').value = gioiTinh === 'Nam' ? 'Nam' : 'Nữ';
+    form.querySelector('[name="diaChi"]').value = diaChi;
+    // We don't have a specific field for CCCD, so we'll put it in maKhamBenh or a note
+    maKhamBenhInput.value = cccd;
+    qrResultNote.textContent = 'Đã điền thông tin từ CCCD. Vui lòng kiểm tra lại.';
+  } 
+  // Case 2: BHYT (often starts with 'DN' or similar code followed by numbers)
+  else if (parts[0].length >= 15 && parts[0].includes('-')) {
+    const [maBHYT, hoTen, ngaySinh, gioiTinh, diaChi, ngayHieuLuc, ngayHetHan] = parts;
+    form.querySelector('[name="bhyt"]').value = maBHYT;
+    form.querySelector('[name="hoten"]').value = hoTen;
+    form.querySelector('[name="ngaysinh"]').value = ngaySinh.substring(4, 8) + '-' + ngaySinh.substring(2, 4) + '-' + ngaySinh.substring(0, 2);
+    form.querySelector('[name="gioitinh"]').value = gioiTinh === '1' ? 'Nam' : 'Nữ'; // BHYT codes '1' for Male, '2' for Female
+    form.querySelector('[name="diaChi"]').value = diaChi;
+    form.querySelector('[name="hanTheTu"]').value = ngayHieuLuc.substring(4, 8) + '-' + ngayHieuLuc.substring(2, 4) + '-' + ngayHieuLuc.substring(0, 2);
+    form.querySelector('[name="hanTheDen"]').value = ngayHetHan.substring(4, 8) + '-' + ngayHetHan.substring(2, 4) + '-' + ngayHetHan.substring(0, 2);
+    qrResultNote.textContent = 'Đã điền thông tin từ thẻ BHYT. Vui lòng kiểm tra lại.';
+  }
+  else {
+    qrResultNote.textContent = 'Không nhận dạng được định dạng QR Code. Dữ liệu: ' + qrData;
+  }
+  
+  // Calculate and update age after filling dob
+  ageInput.value = calcAge(form.querySelector('[name="ngaysinh"]').value);
+  prepareNewEntry(); // Prepare form for a new entry
+}
+
+const config = { fps: 10, qrbox: { width: 250, height: 250 } };
+let isScanning = false;
+
+async function startScanner() {
+  if (isScanning) return;
+  qrResultNote.textContent = 'Đang khởi động camera...';
+  try {
+    const cameras = await Html5Qrcode.getCameras();
+    if (cameras && cameras.length) {
+      const cameraId = cameras[0].id;
+      await qrCodeReader.start(
+        cameraId,
+        config,
+        (decodedText, decodedResult) => {
+          stopScanner();
+          fillFormFromQRCode(decodedText);
+        },
+        (errorMessage) => {
+          // You can handle scan errors here, but we'll ignore for continuous scanning
+        }
+      );
+      isScanning = true;
+      startScanBtn.style.display = 'none';
+      stopScanBtn.style.display = 'inline-block';
+      qrResultNote.textContent = 'Đang quét... vui lòng đưa mã QR vào khung hình.';
+    } else {
+      qrResultNote.textContent = 'Không tìm thấy camera nào.';
+    }
+  } catch (err) {
+    qrResultNote.textContent = `Lỗi: ${err.message}. Vui lòng cấp quyền truy cập camera.`;
+  }
+}
+
+function stopScanner() {
+  if (isScanning) {
+    qrCodeReader.stop().then(() => {
+      isScanning = false;
+      startScanBtn.style.display = 'inline-block';
+      stopScanBtn.style.display = 'none';
+      qrResultNote.textContent = 'Đã dừng quét.';
+    }).catch(err => {
+      console.error('Failed to stop scanner.', err);
+    });
+  }
+}
+
+startScanBtn.addEventListener('click', startScanner);
+stopScanBtn.addEventListener('click', stopScanner);
+
+
+// ===== Danh sách =====
+const tableBody = document.querySelector('#patientTable tbody');
+const searchInput = document.getElementById('searchInput');
+const filterGioiTinh = document.getElementById('filterGioiTinh');
+const filterDoiTuong = document.getElementById('filterDoiTuong');
+
+const headers = [
+  'STT','Mã ID','Mã khám','Họ và tên','Ngày sinh','Tuổi','Giới tính','Dân tộc','Địa chỉ','Ngày giờ khám',
+  'Chẩn đoán nơi chuyển','BHYT','Hạn thẻ từ','Hạn thẻ đến','Cấp bậc','Chức vụ','Đơn vị','Đối tượng',
+  'Ngày vào viện','Chẩn đoán vào viện','Ngày ra viện','Chẩn đoán ra viện','Tình trạng ra viện','Bác sĩ','Điều dưỡng'
+];
+const colMap = [
+  'maID','maKhamBenh','hoten','ngaysinh','tuoi','gioitinh','danToc','diaChi','thoigianKham',
+  'chandoanChuyenDen','bhyt','hanTheTu','hanTheDen','capBac','chucVu','donVi','doiTuong',
+  'ngayVaoVien','chandoanVao','ngayRaVien','chandoanRa','tinhTrangRaVien','bacsi','dieuduong'
+];
+
+function applyFilters(list) {
+  const q = (searchInput.value || '').trim().toLowerCase();
+  const gt = filterGioiTinh.value;
+  const dt = filterDoiTuong.value;
+  return list.filter(rec => {
+    const matchQ = !q || (rec.hoten?.toLowerCase().includes(q) || rec.maID?.toLowerCase().includes(q));
+    const matchGt = !gt || rec.gioitinh === gt;
+    const matchDt = !dt || rec.doiTuong === dt;
+    return matchQ && matchGt && matchDt;
+  });
+}
+
+function renderTable() {
+  tableBody.innerHTML = '';
+  const filtered = applyFilters(patients);
+  filtered.forEach((rec, idx) => {
+    const tr = document.createElement('tr');
+    const stt = document.createElement('td'); stt.textContent = String(idx+1); tr.appendChild(stt);
+    colMap.forEach((key) => {
+      const td = document.createElement('td');
+      td.textContent = rec[key] ?? '';
+      if (key !== 'maID') {
+        td.setAttribute('contenteditable','true');
+        td.addEventListener('blur', () => {
+          const newVal = td.textContent.trim();
+          const pIndex = patients.findIndex(p => p.maID === rec.maID);
+          const target = patients[pIndex];
+          if (key === 'ngaysinh') {
+            target['ngaysinh'] = newVal;
+            target['tuoi'] = calcAge(newVal);
+            saveState(); renderTable(); return;
+          }
+          if (key === 'thoigianKham') {
+            const d = parseTimeStr(newVal);
+            target[key] = d ? formatDateTime(d) : newVal;
+            saveState(); renderTable(); return;
+          }
+          target[key] = newVal;
+          saveState();
+        });
+      } else {
+        td.style.background = '#f1f5f9'; td.style.fontWeight = '600'; td.style.color='#0f172a';
+      }
+      tr.appendChild(td);
+    });
+    
+    // Nút xóa bệnh nhân
+    const delTd = document.createElement('td');
+    const delBtn = document.createElement('button');
+    delBtn.innerHTML = '<i class="fa-solid fa-trash" style="color:red"></i>';
+    delBtn.style.border = 'none';
+    delBtn.style.background = 'transparent';
+    delBtn.style.cursor = 'pointer';
+    delBtn.addEventListener('click', () => {
+      if(confirm('Bạn có chắc muốn xóa bệnh nhân ' + rec.hoten + ' (' + rec.maID + ')?')) {
+        const idx = patients.findIndex(p => p.maID === rec.maID);
+        if(idx !== -1){
+          patients.splice(idx,1);
+          saveState();
+          renderTable();
+        }
+      }
+    });
+    delTd.appendChild(delBtn);
+    tr.appendChild(delTd);
+
+    tableBody.appendChild(tr);
+  });
+}
+
+searchInput.addEventListener('input', renderTable);
+filterGioiTinh.addEventListener('change', renderTable);
+filterDoiTuong.addEventListener('change', renderTable);
+
+// ===== Export Excel (Danh sách) =====
+document.getElementById('exportXlsxBtn').addEventListener('click', () => {
+  const filtered = applyFilters(patients);
+  const rows = [headers];
+  filtered.forEach((rec, i) => {
+    rows.push([
+      i+1,
+      rec.maID||'', rec.maKhamBenh||'', rec.hoten||'', rec.ngaysinh||'', rec.tuoi||'',
+      rec.gioitinh||'', rec.danToc||'', rec.diaChi||'', rec.thoigianKham||'',
+      rec.chandoanChuyenDen||'', rec.bhyt||'', rec.hanTheTu||'', rec.hanTheDen||'',
+      rec.capBac||'', rec.chucVu||'', rec.donVi||'', rec.doiTuong||'',
+      rec.ngayVaoVien||'', rec.chandoanVao||'', rec.ngayRaVien||'', rec.chandoanRa||'',
+      rec.tinhTrangRaVien||'', rec.bacsi||'', rec.dieuduong||''
+    ]);
+  });
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const colWidths = rows[0].map((_, colIdx) => {
+    let maxLen = 5;
+    rows.forEach(r => { const cell = r[colIdx] == null ? '' : String(r[colIdx]); maxLen = Math.max(maxLen, cell.length); });
+    return { wch: Math.min(60, maxLen + 2) };
+  });
+  ws['!cols'] = colWidths;
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Danh_sach');
+  XLSX.writeFile(wb, 'Danh_sach_benh_nhan.xlsx');
+});
+
+// ===== Backup JSON =====
+document.getElementById('saveHtmlBtn').addEventListener('click', () => {
+  const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify({ patients, idCounter }, null, 2));
+  const dl = document.createElement('a');
+  dl.setAttribute('href', dataStr);
+  dl.setAttribute('download', 'backup_benh_nhan.json');
+  document.body.appendChild(dl);
+  dl.click();
+  dl.remove();
+});
+
+// ===== Report =====
+const reportTbody = document.querySelector('#reportTable tbody');
+const reportStats = document.getElementById('reportStats');
+const reportSummary = document.getElementById('reportSummary');
+const fromDate = document.getElementById('fromDate');
+const toDate = document.getElementById('toDate');
+document.getElementById('btnRunReport').addEventListener('click', runReport);
+document.getElementById('btnExportReport').addEventListener('click', exportReport);
+
+function runReport() {
+  const f = fromDate.value ? new Date(fromDate.value + 'T00:00:00') : null;
+  const t = toDate.value ? new Date(toDate.value + 'T23:59:59') : null;
+  const list = patients.filter(p => {
+    const d = parseTimeStr(p.thoigianKham);
+    if (!d) return false;
+    if (f && d < f) return false;
+    if (t && d > t) return false;
+    return true;
+  }).sort((a,b) => {
+    const da = parseTimeStr(a.thoigianKham) || 0;
+    const db = parseTimeStr(b.thoigianKham) || 0;
+    return da - db;
+  });
+
+  reportTbody.innerHTML = '';
+  list.forEach((rec, i) => {
+    const tr = document.createElement('tr');
+    const cols = [
+      i+1, rec.maID||'', rec.maKhamBenh||'', rec.hoten||'', rec.ngaysinh||'', rec.tuoi||'',
+      rec.gioitinh||'', rec.doiTuong||'', rec.thoigianKham||'', rec.bacsi||'', rec.donVi||''
+    ];
+    cols.forEach(val => { const td = document.createElement('td'); td.textContent = val; tr.appendChild(td); });
+    reportTbody.appendChild(tr);
+  });
+
+  const total = list.length;
+  const nam = list.filter(x => x.gioitinh === 'Nam').length;
+  const nu = list.filter(x => x.gioitinh === 'Nữ').length;
+  const quan = list.filter(x => x.doiTuong === 'Quân').length;
+  const bhyt = list.filter(x => x.doiTuong === 'BHYT').length;
+  reportStats.innerHTML = '';
+  [['Tổng', total], ['Nam', nam], ['Nữ', nu], ['Quân', quan], ['BHYT', bhyt]].forEach(([label, val]) => {
+    const div = document.createElement('div'); div.className = 'stat'; div.textContent = `${label}: ${val}`; reportStats.appendChild(div);
+  });
+  reportSummary.textContent = `Tổng số bệnh nhân trong khoảng: ${total}`;
+}
+
+function exportReport() {
+  const rows = [];
+  const headCells = Array.from(document.querySelectorAll('#reportTable thead th')).map(th => th.textContent);
+  rows.push(headCells);
+  Array.from(reportTbody.querySelectorAll('tr')).forEach(tr => {
+    rows.push(Array.from(tr.querySelectorAll('td')).map(td => td.textContent));
+  });
+  const ws = XLSX.utils.aoa_to_sheet(rows);
+  const colWidths = rows[0].map((_, colIdx) => {
+    let maxLen = 5;
+    rows.forEach(r => { const cell = r[colIdx] == null ? '' : String(r[colIdx]); maxLen = Math.max(maxLen, cell.length); });
+    return { wch: Math.min(60, maxLen + 2) };
+  });
+  ws['!cols'] = colWidths;
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Bao_cao');
+  XLSX.writeFile(wb, 'Bao_cao_benh_nhan.xlsx');
+}
+
+// ===== Init =====
+(function init(){
+  // Prefill next ID and current time
+  maIDInput.value = nextIdStr();
+  timeInput.value = formatDateTime(new Date());
+  renderTable();
+})();
+</script>
+</body>
+</html>
